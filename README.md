@@ -4,7 +4,7 @@
 
 # 反射光谱膜厚拟合
 
-根目录仅保留两份通用配置：
+常用拟合模板：
 
 | 配置 | 用途 |
 |---|---|
@@ -35,7 +35,7 @@
 
 默认 data.mode=intensity：预测 CCD 信号 = 扣暗后的 BareSi 信号 × 理论 R_sample/R_BareSi。ratio 模式拟合实测与理论的比值；absolute_reflectance 用于已经校准的绝对反射率。
 
-Si 光学常数来自 RI.info 的 Green-2008 数据，首次使用需要联网，之后缓存。SiO2 使用 Malitson 色散。SiN、Poly 或多层样品应在 materials 中提供正确 n,k，再修改 layers（空气向基底方向排列）。
+点击 **Film Stack** 即可选择材料、增删膜层、调整层序并实时查看结构。内置 Si / BareSi、SiO2、SiO、SiN、aSi、PolySi_EMA 与 H2O。PolySi_EMA 为可调近似。参见[离线材料的来源、波段与限制](optical_data/README.md)。
 
 单个膜厚参数使用 profile_step_nm=2 的网格搜索和极小值精修。若增加多个自由参数，应启用 optimizer.global_search=true 并增加 random_starts；单参数profile会自动跳过。粗糙度支持 none、ema、gaussian。Gaussian 顶膜厚度下限须不小于最大sigma的3倍。
 
@@ -43,10 +43,25 @@ Si 光学常数来自 RI.info 的 Green-2008 数据，首次使用需要联网�
 
 优化收敛、高R²不等于膜厚正确。刻蚀过程可添加 process_check 标记不合理结果，不会自动强制单调下降。
 
-## 旧文件
+## 离线使用
 
-旧模拟示例、样品专用配置、公开数据逐光谱配置均放在 archive/configs_时间戳 中。旧配置的相对数据路径已调整。实验数据、nk缓存和历史拟合结果保留原位。结果中的 config_used.json / fit_result.json 是历史记录，不是日常需要加载的模板。
+下载完整仓库并解压，保留 optical_data 子目录。装好 Python 和依赖后，首次拟合、光学常数预览及后续运行均无需下载材料。可用 config_demo.json 和 config_time_demo.json 验证。名称带 DEMO 的常数仅供合成测试。
 
+install_windows.bat 使用 pip 安装依赖，通常需联网。完全离线安装时，在相同 Windows 架构及 Python 版本的联网电脑上，用可信包源运行：
+
+```bat
+python -m pip download --only-binary=:all: -r requirements.txt -d wheels
+```
+
+按所在单位的软件管理要求，将依赖包和程序放到目标电脑，在项目目录中运行以下命令（须预装含 Tk 的 Python）：
+
+```bat
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install --no-index --find-links=wheels -r requirements.txt
+run_windows.bat
+```
+
+请将测量数据、个人配置和结果保存在公开仓库之外。拟合快照和日志可能包含本地路径。
 
 ## 数据诊断（三组图，无膜厚拟合）
 

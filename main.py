@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.optimize import least_squares, differential_evolution
-from materials import table, load_material
+from materials import table, stack_indices
 from optics import build_films, reflectance
 
 ROOT = Path(__file__).resolve().parent
@@ -160,12 +160,12 @@ def calibrated(cfg, w, s, b, base):
     if mask.sum() < 10:
         raise ValueError(f"Only {mask.sum()} valid reference points of {len(b)} (need 10)")
     w = w[mask]
-    indices = {name:load_material(w,spec,base) for name,spec in cfg['materials'].items()}
+    indices = stack_indices(cfg, w, base)
     return w, s[mask] / b[mask] * reference(cfg,w,indices), b[mask]
 
 
 def prepare_model(cfg, w, base, baseline=None):
-    indices = {name:load_material(w,spec,base) for name,spec in cfg['materials'].items()}
+    indices = stack_indices(cfg, w, base)
     rough = cfg.get('roughness',{'mode':'none'})
     r0 = reference(cfg,w,indices)
     if cfg.get('data',{}).get('mode','ratio')=='absolute_reflectance':r0=np.ones_like(w)

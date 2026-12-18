@@ -101,9 +101,7 @@ class Cases(unittest.TestCase):
         self.assertTrue(self.snapshot().report['optimizer_converged'])
 
     def test_legacy(self):
-        p=next(ROOT.glob('archive/*/config_demo.json'),None)
-        if not p:
-            self.skipTest('Local legacy demo not installed')
+        p=ROOT/'config_demo.json'
         cfg=json.loads(p.read_text(encoding='utf-8-sig'))
         cfg.update(output_directory=str(self.base),save_plot=False)
         for mode,expected,loss in [('ema',137.00040142435273,0.00031222678496062),

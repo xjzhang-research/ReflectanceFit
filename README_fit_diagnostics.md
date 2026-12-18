@@ -1,8 +1,18 @@
 # Reflectance Fit · 单条光谱与拟合诊断
 
-双击 run_windows.bat，或运行 python app.py。无参数运行 main.py 也打开窗口。保留原有命令行调用方式，例如 python main.py config_single.json --no-show。模板中的 measurement.xlsx 是占位路径。请先选择数据。所有操作都在本地执行，RI.info 材料首次使用仍需要下载公开的光学常数，离线可选择本地 n,k 表。
+双击 run_windows.bat，或运行 python app.py。无参数运行 main.py 也打开窗口。保留原有命令行调用方式，例如 python main.py config_single.json --no-show。模板中的 measurement.xlsx 是占位路径。请先选择数据。内置材料无需联网。
 
-## 检查两个相差约 100 nm 的解
+## Film Stack · 材料与膜层
+
+顶部 Film Stack 跳转到 03。示意图从上到下为入射空气、各层及基底。点击色带选层并用下拉框更换材料。图示显示初始厚度、Fit / Fixed 和 EMA 界面，色带高度不代表实际厚度。拟合结果见 Fit Results Table。
+
+- Materials / n,k 可预览、修改或重命名材料。Plot n, k 使用 Measurement 的波长范围，留空时预览 400–800 nm。Apply 保存到当前界面。
+- + Material 支持常数、本地文件、色散公式和内置表。详见[离线材料](optical_data/README.md)。
+- + Add above 在选中层上方插入新层。新层初始 10 nm，默认固定。Up / Down 调整层序，Delete 删除选中层，至少保留一层。各层独立保存初始值、上下限及 Fit 状态。
+- 04 Surface 作用于空气与顶层之间。层间 EMA 在下方膜层设置，Lower film fraction 表示下方材料体积分数。已有 EMA 界面因移动或删除而消失时会请求确认。新界面默认关闭 EMA。
+- 参考基底默认跟随样品基底。两者不同时取消 Ref. follows substrate 并指定参考基底。Save Configuration 保存设置，Load Configuration 恢复。改动在下一次 Run Fit 生效，旧结果继续使用原拟合快照。
+
+## 检查多个候选解
 
 1. 点击 Single 或 Load Configuration。加载旧拟合目录中的 config_used.json 可以还原拟合输入设置。请核实原始路径、Sheet、入射角和材料。切换模板会替换界面设置，先另存需要保留的配置。
 2. 分别指定样品和参考，填入准确列名。忽略首尾空格及 BOM，仍区分大小写。Sample 与 sample 不同。两边均可选择 None / corrected 或 Column。曝光必须为正，校正信号为（原始计数 − 暗场）/ 曝光毫秒数。旧配置另有 dark_constant 时保留 Legacy 选项，明确切换到 None 或 Column 会取消额外常数扣除。已有时间区间扣暗设置时，Time interval 按关灯区间逐波长取中位数。样品与参考都不需要扣暗时两处均应改为 None。

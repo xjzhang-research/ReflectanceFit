@@ -15,7 +15,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
-from materials import table, load_material
+from materials import table, stack_indices
 from optics import reflectance
 from main import prepare_model
 
@@ -200,7 +200,7 @@ def save_fig(fig, folder, name):
 
 
 def physics(data, wavelengths, thickness, quantity='ratio'):
-    cfg=data['cfg'];indices={n:load_material(wavelengths,s,ROOT) for n,s in cfg['materials'].items()}
+    cfg=data['cfg'];indices=stack_indices(cfg, wavelengths, ROOT)
     sub=indices[cfg['substrate']]; angle=cfg.get('angle_deg',0);pol=cfg.get('polarization','unpolarized')
     out=[]
     for d in thickness:

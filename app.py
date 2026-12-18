@@ -14,6 +14,7 @@ from copy import deepcopy
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
+from materials import local_path
 from fit_settings import Settings, line, button
 from fit_diagnostics import parameters, layer_key
 from thickness_evolution import Evolution
@@ -25,8 +26,8 @@ def absolute_config(cfg, base):
     cfg=deepcopy(cfg)
     for spec in [*cfg['data'].values(),*cfg['materials'].values(),cfg.get('time_series')]:
         if isinstance(spec,dict) and spec.get('path'):
-            spec['path']=str((base/spec['path']).resolve())
-    cfg['output_directory']=str((base/cfg.get('output_directory','results')).resolve())
+            spec['path']=str((base/local_path(spec['path'])).resolve())
+    cfg['output_directory']=str((base/local_path(cfg.get('output_directory','results'))).resolve())
     return cfg
 
 
@@ -89,6 +90,7 @@ class FitApp:
         button(bar,'Single',lambda:self.load_path(ROOT/'config_single.json'))
         button(bar,'Series',lambda:self.load_path(ROOT/'config_series.json'))
         button(bar,'Open Series Results',self.open_series)
+        button(bar,'Film Stack',self.show_stack)
         button(bar,'JSON',lambda:self.editor.edit())
         bar=line(root)
         button(bar,'Run Fit',self.run).configure(style='Run.TButton')
@@ -107,6 +109,8 @@ class FitApp:
         left=ttk.Frame(main)
         main.add(left,weight=0)
         self.editor=Settings(left)
+        self.editor.get_base=lambda:self.base
+        self.editor.on_stack=self.stack_changed
         self.editor.on_apply=self.display
         self.editor.on_config=self.config
         right=ttk.Frame(main,padding=5)
@@ -185,6 +189,22 @@ class FitApp:
         self.load_path(ROOT/'config_series.json')
         self.poll_timer=root.after(80,self.poll)
 
+    def show_stack(self):
+        self.root.update_idletasks()
+        editor=self.editor
+        editor.canvas.yview_moveto(max(0,editor.stack.winfo_y()-46)/max(1,editor.panel.winfo_height()))
+        editor.stack.material_box.focus_set()
+
+    def stack_changed(self,force=False):
+        # Diagnostics must stay bound to the fitted snapshot until the next fit.
+        if not force and (self.folder or self.task or self.evolution.rows):
+            return
+        labels=[f'{i+1} · {film.name.get()}' for i,film in enumerate(self.editor.stack.films)]
+        if tuple(labels)!=tuple(self.layer.cget('values')):
+            index=self.layer.current()
+            self.layer.configure(values=labels)
+            self.layer.current(max(0,min(index,len(labels)-1)))
+
     def help(self):
         win=tk.Toplevel(self.root)
         win.title('Reflectance Fit · 操作说明')
@@ -223,7 +243,8 @@ class FitApp:
 
     def config(self):
         cfg=absolute_config(self.editor.config(),self.base)
-        cfg.setdefault('diagnostics',{}).update({k:v.get() for k,v in self.options().items()},layer=self.layer.current())
+        index=max(0,min(self.layer.current(),len(cfg['layers'])-1))
+        cfg.setdefault('diagnostics',{}).update({k:v.get() for k,v in self.options().items()},layer=index)
         return cfg
 
     def load(self):
@@ -304,6 +325,8 @@ class FitApp:
             self.clear()
             self.tabs.select(4)
         elif action=='fit':
+            self.stack_changed(force=True)
+            job['layer']=self.layer.current()
             job['cfg']=self.config()
             reference=self.evolution.reference.get()
             self.clear()
@@ -644,4 +667,3 @@ if __name__=='__main__':
     root=tk.Tk()
     FitApp(root)
     root.mainloop()
-

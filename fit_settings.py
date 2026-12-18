@@ -1,6 +1,7 @@
 """Scrollable controls with a lossless advanced JSON editor."""
 import json
 from copy import deepcopy
+from film_stack_ui import StackEditor
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from tkinter.scrolledtext import ScrolledText
@@ -84,11 +85,12 @@ class Settings:
             v=tk.StringVar(value=x)
             ttk.Entry(box,width=7,textvariable=v).pack(side='left',expand=True,fill='x',padx=2)
             vs.append(v)
-        self.check(obj,'fit','Fit',free,box)
+        fit=self.check(obj,'fit','Fit',free,box)
         def commit():
             x,l,h=[float(v.get()) for v in vs]
             obj.update({key:x,bounds:[l,h]})
         self.writers.append(commit)
+        return vs[0],fit
 
     def data_fields(self,spec,title,series=False,interval=False):
         self.group(title)
@@ -178,7 +180,7 @@ class Settings:
         self.field(c,'angle_deg','Angle (°)',0,float)
         self.field(c,'polarization','Polarization','unpolarized',choices=['unpolarized','s','p'])
         pair={'window':', '.join(map(str,data.get('wavelength_range_nm',[])))}
-        self.field(pair,'window','Range nm (lo,hi)')
+        window_var=self.field(pair,'window','Range nm (lo,hi)')
         def window():
             if pair['window'].strip():
                 a,b=map(float,pair['window'].split(','))
@@ -188,28 +190,20 @@ class Settings:
             else:
                 data.pop('wavelength_range_nm',None)
         self.writers.append(window)
-        self.field(c,'substrate','Substrate')
-        button(line(self.panel),'Materials / n,k',lambda:self.edit('materials'))
         self.group('03    FILM STACK   ·   Air → substrate')
-        for i,layer in enumerate(c['layers']):
-            self.field(layer,'material',f'Layer {i+1}')
-            ttk.Label(self.panel,text='Parameter          Initial        Lower      Upper').pack(anchor='w')
-            self.parameter(layer,'Bulk nm','thickness_nm','bounds_nm',100,[1,1000],True)
-            if i:
-                r=layer.setdefault('interface_ema',{})
-                self.check(r,'enabled',f'Add EMA between layers {i} and {i+1}')
-                self.parameter(r,'EMA nm','value_nm','bounds_nm',0,[0,10])
-                self.field(r,'solid_fraction','Lower fraction',0.5,float)
-        button(line(self.panel),'Add / remove layers (JSON)',lambda:self.edit('layers'))
+        self.stack=StackEditor(self.panel,c,self.get_base,window_var,self.on_stack)
+        self.stack.pack(fill='x')
+        self.writers.append(self.stack.commit)
         r=c.setdefault('roughness',{})
         self.group('04    SURFACE  /  Air → layer 1')
         enabled={'on':r.get('mode','none')!='none'}
-        self.check(enabled,'on','Enable Surface Roughness')
+        surface_enabled=self.check(enabled,'on','Enable Surface Roughness')
         model={'mode':r.get('mode') if enabled['on'] else 'ema'}
-        self.field(model,'mode','Surface model',choices=['ema','gaussian'])
+        surface_model=self.field(model,'mode','Surface model',choices=['ema','gaussian'])
         self.writers.append(lambda:r.update(mode=model['mode'] if enabled['on'] else 'none'))
         ttk.Label(self.panel,text='EMA thickness or Gaussian σ (nm)\nInitial / lower / upper · EMA adds to bulk').pack(anchor='w')
-        self.parameter(r,'Surface','value_nm','bounds_nm',0,[0,10])
+        value,fit=self.parameter(r,'Surface','value_nm','bounds_nm',0,[0,10])
+        self.stack.attach_surface(surface_enabled, surface_model, value, fit)
         self.field(r,'solid_fraction','EMA film fraction',0.5,float)
         self.group('05    FIT PARAMETERS')
         self.parameter(c.setdefault('scale',{}),'Scale','value','bounds',1,[0.9,1.1])
@@ -256,4 +250,3 @@ class Settings:
                     editor.insert('1.0',json.dumps(obj,indent=2,ensure_ascii=False))
             button(box,'Choose n,k file',add)
         win.grab_set()
-
