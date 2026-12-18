@@ -1,0 +1,94 @@
+{
+  "description": "MULTILAYER TEMPLATE: replace data and optical constants before interpreting results.",
+  "data": {
+    "baseline": {
+      "path": "example_data/synthetic_spectra.csv",
+      "intensity_column": "bare_si",
+      "dark_column": "dark"
+    },
+    "sample": {
+      "path": "example_data/synthetic_spectra.csv",
+      "intensity_column": "sample",
+      "dark_column": "dark"
+    },
+    "wavelength_range_nm": [
+      400,
+      800
+    ]
+  },
+  "materials": {
+    "Si_DEMO": {
+      "type": "constant",
+      "n": 3.85,
+      "k": 0.02
+    },
+    "SiO2": {
+      "type": "silica_malitson"
+    },
+    "SiN_DEMO": {
+      "type": "constant",
+      "n": 2.02,
+      "k": 0
+    },
+    "Poly_DEMO": {
+      "type": "constant",
+      "n": 3.7,
+      "k": 0.1
+    }
+  },
+  "substrate": "Si_DEMO",
+  "angle_deg": 0,
+  "polarization": "unpolarized",
+  "layers": [
+    {
+      "material": "SiO2",
+      "thickness_nm": 70,
+      "fit": true,
+      "bounds_nm": [
+        20,
+        200
+      ]
+    },
+    {
+      "material": "SiN_DEMO",
+      "thickness_nm": 100,
+      "fit": true,
+      "bounds_nm": [
+        10,
+        300
+      ]
+    },
+    {
+      "material": "Poly_DEMO",
+      "thickness_nm": 40,
+      "fit": false,
+      "bounds_nm": [
+        1,
+        150
+      ]
+    }
+  ],
+  "roughness": {
+    "mode": "ema",
+    "value_nm": 3,
+    "fit": false,
+    "bounds_nm": [
+      0,
+      10
+    ],
+    "solid_fraction": 0.5
+  },
+  "scale": {
+    "fit": false,
+    "value": 1,
+    "bounds": [
+      0.9,
+      1.1
+    ]
+  },
+  "optimizer": {
+    "global_search": true,
+    "random_starts": 6,
+    "seed": 42
+  }
+}

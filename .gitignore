@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+results/
+run_configs/
+nk_cache/
+build/
+dist/
+*.spec
+# Experimental/user data stay local. Only named synthetic examples are tracked.
+example_data/*
+!example_data/synthetic_spectra.csv
+!example_data/synthetic_spectra.xlsx
+!example_data/synthetic_time_series.csv
+!example_data/synthetic_time_series.xlsx
+!example_data/time_demo_truth.csv
+!example_data/nk_template.csv
+config_experiment*.json
+config_local*.json
+
+archive/
+spectrum_viewer/
+public_data/

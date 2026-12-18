@@ -1,0 +1,89 @@
+{
+  "description": "通用时间序列模板：SiO2/Si，30°，直接CCD强度拟合。表头数字作为秒；dark列为逐波长暗信号。请核对材料、角度、曝光、时间单位。",
+  "data": {
+    "mode": "intensity",
+    "baseline": {
+      "path": "example_data/measurement.xlsx",
+      "sheet": 0,
+      "wavelength_column": "Wavelength",
+      "intensity_column": "bare_si",
+      "dark_column": "dark",
+      "exposure_ms": 1
+    },
+    "sample": {
+      "path": "example_data/measurement.xlsx",
+      "sheet": 0,
+      "wavelength_column": "Wavelength",
+      "intensity_column": "sample",
+      "dark_column": "dark",
+      "exposure_ms": 1
+    },
+    "wavelength_range_nm": [
+      400,
+      800
+    ]
+  },
+  "materials": {
+    "Si": {
+      "type": "ri_database",
+      "dataset": "main/Si/nk/Green-2008.yml"
+    },
+    "SiO2": {
+      "type": "silica_malitson"
+    }
+  },
+  "substrate": "Si",
+  "baseline_layers": [],
+  "angle_deg": 30,
+  "polarization": "unpolarized",
+  "layers": [
+    {
+      "material": "SiO2",
+      "thickness_nm": 400,
+      "fit": true,
+      "bounds_nm": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "roughness": {
+    "mode": "none",
+    "value_nm": 0,
+    "fit": false,
+    "bounds_nm": [
+      0,
+      10
+    ],
+    "solid_fraction": 0.5,
+    "slices": 30
+  },
+  "scale": {
+    "fit": false,
+    "value": 1,
+    "bounds": [
+      0.9,
+      1.1
+    ]
+  },
+  "optimizer": {
+    "global_search": false,
+    "random_starts": 0,
+    "seed": 42,
+    "profile_step_nm": 2,
+    "cache_thickness_profile": true
+  },
+  "output_directory": "results",
+  "time_series": {
+    "path": "example_data/measurement.xlsx",
+    "sheet": 0,
+    "format": "wide",
+    "wavelength_column": "Wavelength",
+    "dark_column": "dark",
+    "auto_numeric_time_columns": true,
+    "time_multiplier_to_seconds": 1,
+    "warm_start": false,
+    "continue_on_error": true,
+    "save_frame_plot_every": 100
+  }
+}

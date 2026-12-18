@@ -1,0 +1,23 @@
+{
+  "description": "EXPERIMENT TEMPLATE: provide example_data/measurement.xlsx. Stack: air / EMA / SiO2 / Si. Replace SiO2 n,k when measured constants are available.",
+  "data": {
+    "baseline": {"path": "example_data/measurement.xlsx", "sheet": 0, "intensity_column": "bare_si", "dark_column": "dark", "exposure_ms": 1},
+    "sample": {"path": "example_data/measurement.xlsx", "sheet": 0, "intensity_column": "sample", "dark_column": "dark", "exposure_ms": 1},
+    "wavelength_range_nm": [400, 800],
+    "min_baseline_intensity": 1e-9
+  },
+  "materials": {
+    "Si": {"type": "ri_database", "dataset": "main/Si/nk/Green-2008.yml"},
+    "SiO2": {"type": "silica_malitson"}
+  },
+  "substrate": "Si",
+  "baseline_layers": [],
+  "angle_deg": 0,
+  "polarization": "unpolarized",
+  "layers": [
+    {"material": "SiO2", "thickness_nm": 100, "fit": true, "bounds_nm": [1, 1000]}
+  ],
+  "roughness": {"mode": "ema", "value_nm": 0, "fit": false, "bounds_nm": [0, 10], "solid_fraction": 0.5, "slices": 30},
+  "scale": {"fit": false, "value": 1, "bounds": [0.9, 1.1]},
+  "optimizer": {"global_search": true, "global_iterations": 80, "random_starts": 8, "seed": 42}
+}
