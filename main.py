@@ -11,6 +11,7 @@ import pandas as pd
 from scipy.optimize import least_squares, differential_evolution
 from materials import table, stack_indices
 from optics import build_films, reflectance
+import thickness_distribution as spread
 
 ROOT = Path(__file__).resolve().parent
 _PROFILE_CACHE = {}
@@ -187,6 +188,9 @@ def prepare_model(cfg, w, base, baseline=None):
             parameter(f'interface_{i}_nm',interface,'value_nm','bounds_nm')
     if rough.get('mode','none')!='none' and rough.get('fit',False):
         parameter('roughness_nm',rough,'value_nm','bounds_nm')
+    distribution = deepcopy(spread.settings(cfg))
+    if distribution and distribution.get('fit'):
+        parameter(spread.SIGMA,distribution,'sigma_nm','bounds_nm')
     scale = cfg.get('scale',{'fit':False,'value':1})
     if scale.get('fit',False):
         parameter('intensity_scale',scale,'value','bounds')
@@ -212,15 +216,16 @@ def prepare_model(cfg, w, base, baseline=None):
         rv = rough.get('value_nm',0)
         if rough.get('mode','none')!='none' and rough.get('fit',False):
             rv=float(p[cursor]);cursor+=1
+        sigma = 0.
+        if distribution:
+            sigma = distribution.get('sigma_nm',0.)
+            if distribution.get('fit'):
+                sigma=float(p[cursor]);cursor+=1
         a=float(p[cursor]) if scale.get('fit',False) else scale.get('value',1)
         films=build_films(w,layers,indices,rough,rv)
-        rs = reflectance(
-            w,
-            films,
-            indices[cfg['substrate']],
-            cfg.get('angle_deg', 0),
-            cfg.get('polarization', 'unpolarized')
-        )
+        args=(w, films, indices[cfg['substrate']], cfg.get('angle_deg',0),
+              cfg.get('polarization','unpolarized'))
+        rs = spread.average(*args,float(sigma)) if distribution else reflectance(*args)
 
         if components:
             return rs, r0, a
@@ -235,12 +240,13 @@ def prepare_model(cfg, w, base, baseline=None):
             prediction = baseline * prediction
 
         return prediction
+    model.spread_seed = (len(names)==2 and names[0].startswith('d_1_') and names[1]==spread.SIGMA)
     if cfg.get('optimizer',{}).get('cache_thickness_profile',False):
         # Hash actual optical arrays and baseline, not just file names.
         digest=hashlib.sha256()
         for array in [np.asarray(w),np.asarray(r0)]+[np.asarray(indices[k]) for k in sorted(indices)]+([] if baseline is None else [np.asarray(baseline)]):
             digest.update(str(array.shape).encode());digest.update(array.dtype.str.encode());digest.update(array.tobytes())
-        digest.update(json.dumps({k:cfg.get(k) for k in ('layers','roughness','scale','angle_deg','polarization')},sort_keys=True).encode())
+        digest.update(json.dumps({k:cfg.get(k) for k in ('layers','roughness','thickness_distribution','scale','angle_deg','polarization')},sort_keys=True).encode())
         digest.update(cfg.get('data',{}).get('mode','ratio').encode())
         model.profile_cache_key=digest.hexdigest()
     return model,names,np.array(initial),np.array(low),np.array(high)
@@ -258,6 +264,18 @@ def solve(cfg,model,names,x0,lo,hi,y,progress=None):
     opt=cfg.get('optimizer',{})
     seed=int(opt.get('seed',42));rng=np.random.default_rng(seed)
     starts=[x0]
+    if getattr(model,'spread_seed',False):
+        if progress: progress('Thickness distribution: searching for centre and width')
+        spread_start = spread.grid_seed(model,lo,hi,y)
+        if spread_start is not None:
+            starts.append(spread_start)
+    if spread.SIGMA in names:
+        # A symmetric average can have zero slope with respect to σ at zero.
+        j=names.index(spread.SIGMA)
+        if x0[j] == 0:
+            extra=x0.copy()
+            extra[j]=(lo[j]+hi[j])/2
+            starts.append(extra)
     if opt.get('global_search',True):
         if progress: progress("Differential evolution")
         global_result=differential_evolution(lambda p:np.mean(residual(p)**2),list(zip(lo,hi)),seed=seed,maxiter=opt.get('global_iterations',60),popsize=10,polish=False)
@@ -323,104 +341,8 @@ def fit(cfg,base,show=True,progress=None):
     if len(y)<=len(names):
         raise ValueError('More observations than fit parameters required')
     best,successful,candidates=solve(cfg,model,names,x0,lo,hi,y,progress)
-    pred=model(best.x)
-    singular=np.linalg.svd(best.jac*(hi-lo),compute_uv=False)
-    condition=float(singular[0]/singular[-1]) if singular.size and singular[-1]>0 else None
-    notices=[
-        'Prototype: best fit is not evidence of unique thickness.',
-        'Assumes isotropic coherent films, semi-infinite Si, identical measurement response, linear detector and corrected dark signal.',
-        'Only explicitly enabled roughness is modeled; diffuse scattering, backside reflection, bandwidth and angular spread are not included.',
-    ]
-    if names and (condition is None or condition>1e4):
-        notices.append('Ill-conditioned scaled Jacobian: parameters may be strongly correlated.')
-    if any(np.minimum((best.x-lo)/(hi-lo),(hi-best.x)/(hi-lo))<0.001):
-        notices.append('At least one fit parameter is near a bound.')
-    if cfg.get('scale',{}).get('fit'):
-        notices.append('Fitted intensity scale can correlate with thickness/roughness.')
-    output_root=Path(cfg.get('output_directory','results'))
-    if not output_root.is_absolute():
-        output_root=base/output_root
-    out=output_root/datetime.now().strftime('%Y%m%d_%H%M%S_%f')
-    out.mkdir(parents=True)
-    report = {
-        'optimizer_converged': bool(best.success) if names else None,
-        'objective': 'unweighted mean squared error; residual = prediction - measured',
-        'termination': str(best.message),
-        'points': len(w),
-        'actual_range_nm': [float(w.min()),float(w.max())],
-        'objective_mse': float(np.mean(best.fun**2)),
-        'boundary_hits': [n for n,h in zip(names,np.minimum((best.x-lo)/(hi-lo),(hi-best.x)/(hi-lo))<0.001) if h],
-        'measurement_validated': False,
-        'fitting_mode': mode,
-        'angle_deg': float(cfg.get('angle_deg', 0)),
-        'polarization': cfg.get('polarization', 'unpolarized'),
-
-        'parameters': dict(zip(names, map(float, best.x))),
-        'r_squared': float(1-np.sum((pred-y)**2)/np.sum((y-y.mean())**2)) if np.sum((y-y.mean())**2)>0 else None,
-        'nrmse_range': float(np.sqrt(np.mean((pred-y)**2))/np.ptp(y)) if np.ptp(y)>0 else None,
-
-        f'rmse_{quantity}': float(
-            np.sqrt(np.mean((pred - y)**2))
-        ),
-
-        'scaled_jacobian_singular_values': singular.tolist(),
-        'scaled_condition_number': condition,
-        'successful_fits': len(successful),
-        'attempted_fits': len(candidates),
-        'warnings': notices
-    }
-    (out/'fit_result.json').write_text(json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False),encoding='utf-8')
-    (out/'config_used.json').write_text(json.dumps(cfg,indent=2,ensure_ascii=False),encoding='utf-8')
-    pd.DataFrame({
-        'wavelength_nm': w,
-        f'measured_{quantity}': y,
-        f'fitted_{quantity}': pred,
-        f'residual_{quantity}': pred - y
-    }).to_csv(
-        out / 'fit_spectrum.csv',
-        index=False
-    )
-    pd.DataFrame([
-        {
-            **dict(zip(names, r.x)),
-            f'rmse_{quantity}': np.sqrt(
-                np.mean(r.fun**2)
-            ),
-            'success': r.success
-        }
-        for r in candidates
-    ]).to_csv(
-        out / 'all_starts.csv',
-        index=False
-    )
-    if not cfg.get('save_plot',True):
-        print(json.dumps(report,indent=2,ensure_ascii=False));print(f'Results: {out}')
-        return report,out
-    import matplotlib.pyplot as plt
-    fig,axes=plt.subplots(2,1,sharex=True,figsize=(9,6),gridspec_kw={'height_ratios':[3,1]})
-    axes[0].plot(
-        w, y, '.', ms=3,
-        label='Measured spectrum'
-    )
-
-    axes[0].plot(
-        w, pred, '-',
-        label='Multilayer fit'
-    )
-
-    axes[0].set_ylabel(ylabel)
-    axes[0].legend()
-    axes[0].set_title(' | '.join(f'{n}={v:.4g}' for n,v in report['parameters'].items()))
-    axes[1].plot(w,pred-y);axes[1].axhline(0,color='gray',lw=0.7)
-    axes[1].set(
-        xlabel='Wavelength (nm)',
-        ylabel=f'Residual ({quantity})'
-    )
-    fig.tight_layout();fig.savefig(out/'fit.png',dpi=180)
-    print(json.dumps(report,indent=2,ensure_ascii=False));print(f'Results: {out}')
-    if show:plt.show()
-    else:plt.close(fig)
-    return report,out
+    from fit_output import save_fit
+    return save_fit(cfg,base,show,w,y,model,names,lo,hi,best,successful,candidates,quantity,ylabel)
 
 
 if __name__=='__main__':

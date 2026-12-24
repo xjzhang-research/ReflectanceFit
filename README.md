@@ -1,23 +1,37 @@
 # Reflectance Fit
 
-新版操作请参阅 [拟合与诊断](README_fit_diagnostics.md)。使用 Open Series Results 打开已保存的时间序列。支持 1 s、2.5 s 等秒数列名。
+使用 Bare Si 参考光谱拟合单层或多层薄膜。支持斜入射、表面粗糙度、顶层膜厚分布和时间序列分析。
 
-# 反射光谱膜厚拟合
+## 快速开始
 
-常用拟合模板：
+1. Windows 首次运行时双击 `install_windows.bat`，安装后双击 `run_windows.bat`。也可以运行 `python app.py`。
+2. 选择 **Single** 或 **Series**，指定样品、Bare Si、暗场和波长列。模板中的 `measurement.xlsx` 是占位文件名。
+3. 在 **Film Stack** 核对材料、入射角、层序与参数范围。拟合时间序列时，在 **Temporal settings** 选择参数间的时间关系。
+4. 点击 **Run Fit**。用 **Open Series Results** 打开已保存的 `thickness_vs_time.csv`。
 
-| 配置 | 用途 |
+## 操作指南
+
+| 任务 | 文档 |
 |---|---|
-| config_single.json | 单条光谱拟合 |
-| config_series.json | 多时刻光谱，输出膜厚随时间变化 |
+| 设置材料、参考光谱、膜层和扫描范围 | [拟合与诊断](docs/README_fit_diagnostics.md) |
+| 选择独立拟合、Warm Start、Sequential MAP 或 Joint MAP | [时间关系与先验](docs/README_temporal.md) |
+| 配置 Gaussian 厚度分布，区分膜厚分布和界面粗糙度 | [顶层膜厚分布](docs/README_distribution.md) |
+| 检查原始光强、归一化光谱和膜厚误差图 | [光谱检查](docs/README_diagnostics.md) |
 
-## 打开与使用
+## 用合成光谱验证
 
-运行 `python app.py`，或者双击 run_windows.bat。首次安装依赖使用 install_windows.bat。界面默认加载时间序列模板；顶部可切换“单次拟合模板”和“时间序列模板”。在模板中选择自己的数据后运行。模板中的 example_data/measurement.xlsx 是占位路径，需要替换，不是随包提供的实验。
+从项目根目录运行以下命令。生成器只写入新目录。重复生成时用 `--output` 指定尚不存在的目录。
 
-默认是 SiO2/Si、30°（相对表面法线）、非偏振、直接 CCD 强度拟合。初始厚度400nm、边界1–1000nm，粗糙度关闭、强度scale固定1。这些只是可修改的初值/条件，并非适合所有样品的既定事实。
+```shell
+python generate_demo.py
+python main.py synthetic_demo/config_demo.json --no-show
+python main.py synthetic_demo/config_time_demo.json --no-show
+python main.py synthetic_demo/config_oblique_time_demo.json --no-show
+```
 
-命令行：`python main.py config_single.json --no-show` 或 `python main.py config_series.json --no-show`。
+单帧示例的 SiO₂ 厚度为 137 nm，另有 3 nm EMA 层。时间序列包含 7 帧，厚度按每秒 2 nm 从 137 nm 降至 107 nm。斜入射示例使用 60°。所有演示光学常数仅供数值验证。
+
+从项目根目录运行 `python -m unittest discover -s tests -v`。界面测试需要可用的 Tk 桌面环境。
 
 ## 表格列
 
@@ -62,7 +76,3 @@ run_windows.bat
 ```
 
 请将测量数据、个人配置和结果保存在公开仓库之外。拟合快照和日志可能包含本地路径。
-
-## 数据诊断（三组图，无膜厚拟合）
-
-运行 `python diagnostics.py` 后选择数据，一次生成Loss Map、三张光谱Map和五个固定波长对照。更换实验须核对时间零点与暗场区间。详细参数和示例见 [README_diagnostics.md](README_diagnostics.md)。

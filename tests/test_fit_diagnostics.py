@@ -13,7 +13,7 @@ from main import fit, observations, prepare_model
 from optics import reflectance, bruggeman, build_films
 from fit_diagnostics import Snapshot
 
-ROOT=Path(__file__).resolve().parent
+ROOT=Path(__file__).resolve().parents[1]
 
 
 class Cases(unittest.TestCase):
@@ -101,7 +101,10 @@ class Cases(unittest.TestCase):
         self.assertTrue(self.snapshot().report['optimizer_converged'])
 
     def test_legacy(self):
-        p=ROOT/'config_demo.json'
+        from generate_demo import single
+        with contextlib.redirect_stdout(io.StringIO()):
+            single(self.base)
+        p=self.base/'config_demo.json'
         cfg=json.loads(p.read_text(encoding='utf-8-sig'))
         cfg.update(output_directory=str(self.base),save_plot=False)
         for mode,expected,loss in [('ema',137.00040142435273,0.00031222678496062),
@@ -143,10 +146,12 @@ class Cases(unittest.TestCase):
         def pump(timeout=40,cancel=False):
             start=time.monotonic()
             ticks=[]
+            timer=None
             def tick():
+                nonlocal timer
                 ticks.append(time.monotonic())
                 if a.task:
-                    r.after(25,tick)
+                    timer=r.after(25,tick)
             tick()
             while a.task:
                 r.update()
@@ -156,6 +161,8 @@ class Cases(unittest.TestCase):
                     a.stop()
                 self.assertLess(time.monotonic()-start,timeout)
                 time.sleep(.01)
+            if timer:
+                r.after_cancel(timer)
             self.assertGreater(len(ticks),3)
             if errors:
                 raise errors[0]

@@ -30,6 +30,9 @@ def parameters(cfg, report):
     r = cfg.get('roughness',{})
     if r.get('mode','none') != 'none':
         add('roughness_nm',dict({'value_nm':0},**r),'value_nm','bounds_nm')
+    dist=cfg.get('thickness_distribution',{})
+    if dist.get('enabled'):
+        add('thickness_sigma_nm',dict({'sigma_nm':0},**dist),'sigma_nm','bounds_nm')
     add('intensity_scale',dict({'value':1},**cfg.get('scale',{})),'value','bounds')
     return rows
 
@@ -98,6 +101,9 @@ class Snapshot:
                              Intensity_RMSE=np.sqrt(mse(y-s)) if not absolute else np.nan,
                              Reflectance_RMSE=np.sqrt(mse(scale*r[valid]-exp[valid])) if valid.any() else np.nan,
                              Objective_MSE=mse(result['residual_'+label])))
+        if 'thickness_sigma_nm' in self.values:
+            for row in rows:
+                row['thickness_sigma_nm']=self.values['thickness_sigma_nm']
         return pd.DataFrame(result),pd.DataFrame(rows),exclusions(w,valid)
 
     def scan(self, layer, grid, profile, progress=print):

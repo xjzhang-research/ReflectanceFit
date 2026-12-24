@@ -176,6 +176,13 @@ class Settings:
                         raise ValueError('Select a reference dark correction too. Sample interval is disabled.')
                     ts['apply_dark_to_baseline']=reference_dark['dark']=='Time interval'
                 self.writers.append(sync_reference)
+        if ts:
+            from temporal_ui import current_mode, open_dialog
+            from temporal_settings import unit
+            self.group('01B   TEMPORAL SETTINGS')
+            box=line(self.panel)
+            button(box,'Edit relationships',lambda:open_dialog(self))
+            ttk.Label(box,text=current_mode(c)+'  /  '+unit(c),foreground='#005650').pack(side='left',padx=6)
         self.group('02    MEASUREMENT')
         self.field(c,'angle_deg','Angle (°)',0,float)
         self.field(c,'polarization','Polarization','unpolarized',choices=['unpolarized','s','p'])
@@ -201,10 +208,24 @@ class Settings:
         model={'mode':r.get('mode') if enabled['on'] else 'ema'}
         surface_model=self.field(model,'mode','Surface model',choices=['ema','gaussian'])
         self.writers.append(lambda:r.update(mode=model['mode'] if enabled['on'] else 'none'))
-        ttk.Label(self.panel,text='EMA thickness or Gaussian σ (nm)\nInitial / lower / upper · EMA adds to bulk').pack(anchor='w')
+        ttk.Label(self.panel,text='EMA thickness or Gaussian grading σ (nm)\nInitial / lower / upper · EMA adds to bulk').pack(anchor='w')
         value,fit=self.parameter(r,'Surface','value_nm','bounds_nm',0,[0,10])
         self.stack.attach_surface(surface_enabled, surface_model, value, fit)
         self.field(r,'solid_fraction','EMA film fraction',0.5,float)
+        self.group('04B   THICKNESS DISTRIBUTION  /  Layer 1')
+        self.had_distribution='thickness_distribution' in c
+        dist=c.setdefault('thickness_distribution',{})
+        if dist.get('enabled') and enabled['on']:
+            raise ValueError('Select one: Surface Roughness or Thickness Distribution.')
+        self.distribution_on=self.check(dist,'enabled','Enable Gaussian Thickness Distribution')
+        self.surface_on=surface_enabled
+        ttk.Label(self.panel,text='Layer 1 bulk = centre μ. Average local reflectance.\n'
+                  'Replaces Surface Roughness. σ is not a layer.',
+                  foreground='#39536a').pack(anchor='w')
+        ttk.Label(self.panel,text='                            Initial       Lower       Upper').pack(anchor='w')
+        self.sigma,self.sigma_fit=self.parameter(dist,'Spread σ nm','sigma_nm','bounds_nm',30,[0,100],True)
+        self.stack.attach_distribution(self.distribution_on,self.sigma,self.sigma_fit)
+        self.writers.append(lambda:dist.setdefault('mode','gaussian'))
         self.group('05    FIT PARAMETERS')
         self.parameter(c.setdefault('scale',{}),'Scale','value','bounds',1,[0.9,1.1])
         opt=c.setdefault('optimizer',{})
@@ -216,7 +237,18 @@ class Settings:
     def config(self):
         for write in self.writers:
             write()
-        return deepcopy(self.cfg)
+        out=deepcopy(self.cfg)
+        dist=out['thickness_distribution']
+        if dist.get('enabled'):
+            import math
+            v=dist['sigma_nm']
+            a,b=dist['bounds_nm']
+            if not all(map(math.isfinite,(v,a,b))) or v<0 or (dist['fit'] and not (0<=a<b and a<=v<=b)):
+                raise ValueError('Spread σ: use 0 ≤ lower ≤ initial ≤ upper, with distinct limits.')
+        if not self.had_distribution and dist==dict(enabled=False,mode='gaussian',fit=True,
+                                                    sigma_nm=30,bounds_nm=[0,100]):
+            del out['thickness_distribution']
+        return out
 
     def edit(self,key=None):
         cfg=self.on_config()
@@ -250,3 +282,5 @@ class Settings:
                     editor.insert('1.0',json.dumps(obj,indent=2,ensure_ascii=False))
             button(box,'Choose n,k file',add)
         win.grab_set()
+
+

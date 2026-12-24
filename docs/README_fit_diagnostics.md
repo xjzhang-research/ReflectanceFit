@@ -7,7 +7,7 @@
 顶部 Film Stack 跳转到 03。示意图从上到下为入射空气、各层及基底。点击色带选层并用下拉框更换材料。图示显示初始厚度、Fit / Fixed 和 EMA 界面，色带高度不代表实际厚度。拟合结果见 Fit Results Table。
 
 - Materials / n,k 可预览、修改或重命名材料。Plot n, k 使用 Measurement 的波长范围，留空时预览 400–800 nm。Apply 保存到当前界面。
-- + Material 支持常数、本地文件、色散公式和内置表。详见[离线材料](optical_data/README.md)。
+- + Material 支持常数、本地文件、色散公式和内置表。详见[离线材料](../optical_data/README.md)。
 - + Add above 在选中层上方插入新层。新层初始 10 nm，默认固定。Up / Down 调整层序，Delete 删除选中层，至少保留一层。各层独立保存初始值、上下限及 Fit 状态。
 - 04 Surface 作用于空气与顶层之间。层间 EMA 在下方膜层设置，Lower film fraction 表示下方材料体积分数。已有 EMA 界面因移动或删除而消失时会请求确认。新界面默认关闭 EMA。
 - 参考基底默认跟随样品基底。两者不同时取消 Ref. follows substrate 并指定参考基底。Save Configuration 保存设置，Load Configuration 恢复。改动在下一次 Run Fit 生效，旧结果继续使用原拟合快照。
@@ -26,9 +26,9 @@
 - Gaussian 沿用原有定义，value_nm 为 σ，顶膜 d 按平均表面计，须 d ≥ 3σ。Stack 显示有限模型层几何厚度之和（不含半无限基底），EMA 加层直接相加，Gaussian 顶层建模到平均面上方 3σ。它不是光程 Σnd。EMA 厚度、Gaussian σ、独立 RMS 不能直接互换。
 - data.mode=intensity 使用原有校正强度。预测为 B × scale × R_model / R_ref，B 是校正参考强度。参考按原程序线性对齐至样品的重叠波长，不外推。ratio 保留原有强度比目标。absolute_reflectance 仅用于已校准 R 的输入，若已无暗场及曝光因子，请选 None 并填曝光 1。
 - 新增 reflectance 需要 data.reference_confirmed=true。只有有效光路响应、增益、暗场、曝光和参考模型一致才应确认。实验 R = S / B × R_ref，预测 R = scale × R_model。默认 scale 固定 1。参考光学模型沿用 baseline_layers 和 baseline_substrate。未确认时仅显示估计 R。Display ref. min 只影响诊断，Fit ref. min 是 data.min_baseline_intensity。校准与绘图只在 B > max(阈值, 1e-12) 时除法，缺口为 NaN，排除范围见日志。强度目标仍保留原有点。Full overlap 受光谱重叠和材料有效范围限制，原始绝对 R 输入不能还原 CCD 强度。
-- 所有目标均未加权。Objective_MSE = mean((预测 − 实测)²)，RMSE 为其平方根，NRMSE 为 RMSE 除实测极差。不同量纲间不可直接比较。HIT 标识距边界小于边界跨度的 0.1%。Fixed 不提供优化不确定度。Profile 以当前结果为起点并沿用原优化器、多起点和适用的厚度网格搜索。其余参数全部固定时直接求值。多参数问题可在 JSON 调整 global_search 与 random_starts，耗时会增加。扫描无效点查看 Error，失败点不参与最低值选择。
+- 单帧拟合使用未加权光谱残差，MAP 目标另含光谱尺度和时间先验。Objective_MSE = mean((预测 − 实测)²)，RMSE 为其平方根，NRMSE 为 RMSE 除实测极差。不同量纲间不可直接比较。HIT 标识距边界小于边界跨度的 0.1%。Fixed 不提供优化不确定度。Profile 以当前结果为起点并沿用原优化器、多起点和适用的厚度网格搜索。其余参数全部固定时直接求值。多参数问题可在 JSON 调整 global_search 与 random_starts，耗时会增加。扫描无效点查看 Error，失败点不参与最低值选择。
 - diagnostics 保存图页设置。拟合后左侧改动仅在下次 Run Fit 生效。Fit snapshot JSON 显示实际设置与报告。图下工具栏可缩放、平移、复位。Export Figure 支持 PNG/PDF/SVG。Export CSV 导出当前页，叠加扫描时导出最近一次，所有扫描及候选结果分别保存在结果的时间戳子目录。取消计算可能留下已写入的部分结果。
-- 用 python -m unittest -v 运行测试。界面测试需 Windows 桌面及 Tk。test_fit_diagnostics.py 临时生成合成数据。合成例子为 350.3 nm、30°、无噪声；0.5 nm 扫描的离散最低点为 350.5 nm。该例仅检验数值处理。
+- 用 python -m unittest discover -s tests -v 运行测试。界面测试需 Windows 桌面及 Tk。test_fit_diagnostics.py 临时生成合成数据。合成例子为 350.3 nm、30°、无噪声；0.5 nm 扫描的离散最低点为 350.5 nm。该例仅检验数值处理。
 
 
 ## Thickness Evolution

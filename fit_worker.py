@@ -22,7 +22,8 @@ def execute(job):
             def publish(row):
                 print('@EVOLUTION '+json.dumps(point(cfg,row),allow_nan=False),flush=True)
             summary,root=fit_series(cfg,base,False,on_frame=publish)
-            frames={f'{r.time_s:g} s  [{i+1}]':r.result_directory
+            from temporal_settings import unit
+            frames={f'{r.time_s:g} {unit(cfg)}  [{i+1}]':r.result_directory
                     for i,r in summary.iterrows() if r.status=='success'}
             return dict(root=str(root),frames=frames)
         _,folder=fit(cfg,base,False,progress=print)

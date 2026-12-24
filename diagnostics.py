@@ -182,6 +182,8 @@ def load_data(args):
     layer=args.layer_index-1
     if not 0<=layer<len(cfg['layers']): raise ValueError('Invalid --layer-index')
     cfg['roughness']={'mode':'none'};cfg['scale']={'value':1,'fit':False}
+    if cfg.get('thickness_distribution',{}).get('enabled'):
+        cfg['thickness_distribution']['fit']=False  # fixed σ for diagnostic grids
     for i,spec in enumerate(cfg['layers']):spec['fit']=(i==layer)
     dgrid=grid(*args.thickness_range,args.thickness_step)
     cfg['layers'][layer].update(bounds_nm=[float(dgrid.min()),float(dgrid.max())],thickness_nm=float(np.mean(dgrid)))
@@ -200,7 +202,15 @@ def save_fig(fig, folder, name):
 
 
 def physics(data, wavelengths, thickness, quantity='ratio'):
-    cfg=data['cfg'];indices=stack_indices(cfg, wavelengths, ROOT)
+    cfg=data['cfg']
+    if cfg.get('thickness_distribution',{}).get('enabled'):
+        model=prepare_model(cfg,wavelengths,ROOT)[0]
+        values=[]
+        for d in thickness:
+            r, ref, _ = model([d],components=True)
+            values.append(r/ref if quantity=='ratio' else r)
+        return np.asarray(values).T
+    indices=stack_indices(cfg, wavelengths, ROOT)
     sub=indices[cfg['substrate']]; angle=cfg.get('angle_deg',0);pol=cfg.get('polarization','unpolarized')
     out=[]
     for d in thickness:

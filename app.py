@@ -14,10 +14,11 @@ from copy import deepcopy
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
-from materials import local_path
 from fit_settings import Settings, line, button
 from fit_diagnostics import parameters, layer_key
 from thickness_evolution import Evolution
+from temporal_ui import open_dialog
+from materials import local_path
 
 ROOT=Path(__file__).resolve().parent
 
@@ -95,6 +96,7 @@ class FitApp:
         bar=line(root)
         button(bar,'Run Fit',self.run).configure(style='Run.TButton')
         button(bar,'Cancel',self.stop)
+        button(bar,'Temporal settings',lambda:open_dialog(self.editor))
         button(bar,'Export Figure',self.figure_export)
         button(bar,'Export CSV',self.csv_export)
         button(bar,'Results',lambda:os.startfile(self.output) if self.folder else None)
@@ -113,6 +115,7 @@ class FitApp:
         self.editor.on_stack=self.stack_changed
         self.editor.on_apply=self.display
         self.editor.on_config=self.config
+        self.editor.is_running=lambda: self.task is not None
         right=ttk.Frame(main,padding=5)
         main.add(right,weight=1)
         row=line(right)
@@ -180,7 +183,7 @@ class FitApp:
             self.bottom.add(page,text=title)
             pages.append(page)
         self.results=table(pages[0],['Parameter','Initial','Result','Lower','Upper','State','Boundary'])
-        self.metrics=table(pages[1],['Thickness nm','Surface nm','I RMSE','R RMSE','Objective MSE'])
+        self.metrics=table(pages[1],['Thickness nm','Surface nm','I RMSE','R RMSE','Objective MSE','Spread σ nm'])
         self.log=ScrolledText(pages[2],height=6,wrap='word',font=('Consolas',10))
         self.log.pack(fill='both',expand=True)
         self.details=ScrolledText(pages[3],height=6,font=('Consolas',10),state='disabled')
@@ -210,7 +213,8 @@ class FitApp:
         win.title('Reflectance Fit · 操作说明')
         content=ScrolledText(win,font=('Microsoft YaHei UI',10),wrap='word',width=90,height=32)
         content.pack(fill='both',expand=True)
-        for name in ['README_fit_diagnostics.md','README.md']:
+        for name in ['README.md','docs/README_temporal.md','docs/README_distribution.md',
+                     'docs/README_fit_diagnostics.md','docs/README_diagnostics.md']:
             content.insert('end',(ROOT/name).read_text(encoding='utf-8-sig')+'\n\n')
         content.configure(state='disabled')
 
@@ -328,6 +332,14 @@ class FitApp:
             self.stack_changed(force=True)
             job['layer']=self.layer.current()
             job['cfg']=self.config()
+            if 'time_series' in job['cfg']:
+                from temporal_settings import configure, specs
+                resolved=configure(job['cfg'])
+                before=[obj.get('fit',default) for _,obj,_,default in specs(job['cfg'])]
+                after=[obj.get('fit',default) for _,obj,_,default in specs(resolved)]
+                if before!=after:
+                    raise ValueError('Fit flags changed. Review Temporal settings and click Apply before running MAP.')
+                job['cfg']=resolved
             reference=self.evolution.reference.get()
             self.clear()
             if 'time_series' in job['cfg']:
@@ -400,6 +412,7 @@ class FitApp:
         if self.evolution.pending:
             self.root.after_cancel(self.evolution.pending)
         self.stop()
+        self.root.update_idletasks()
         self.root.destroy()
 
     def poll(self):
@@ -476,7 +489,7 @@ class FitApp:
 
     @staticmethod
     def frame_name(i,row):
-        return f"{row['Time_s']} s  [{i+1}]"
+        return f"{row['Time_s']} {row.get('Axis_unit','s')}  [{i+1}]"
 
     def inspect_point(self,i,row):
         if self.task and self.layer.instate(['disabled']) and self.frame.cget('values'):
@@ -517,7 +530,9 @@ class FitApp:
         for row in rows:
             self.values[row[0]]=row[2]
             if row[0]=='roughness_nm':
-                row[0]='EMA thickness nm' if rough=='ema' else 'Gaussian σ nm'
+                row[0]='EMA thickness nm' if rough=='ema' else 'Grading σ nm'
+            if row[0]=='thickness_sigma_nm':
+                row[0]='Spread σ nm'
             self.results.insert('','end',values=list(map(fmt,row)),tags=('hit',) if row[-1] else ())
         self.layer_changed()
         self.blank(1)
@@ -533,8 +548,14 @@ class FitApp:
         rmse=next(v for k,v in r.items() if k.startswith('rmse_'))
         a,b=r['actual_range_nm']
         success='fixed only' if r['optimizer_converged'] is None else str(r['optimizer_converged'])
+        label=f"{rough} {surface:.6g} nm"
+        if 'thickness_sigma_nm' in self.values:
+            sigma=self.values['thickness_sigma_nm']
+            label=f"Spread σ {sigma:.6g} nm"
+            if self.values[layer_key(cfg,0)] < 3*sigma:
+                label+=' (truncated at 0)'
         self.summary.set(f"{self.objective}   ·   {a:g}–{b:g} nm   /   {r['points']} points   ·   RMSE {rmse:.6g}   ·   NRMSE (range) {fmt(r['nrmse_range'])}   ·   Success {success}   ·   Bounds: {', '.join(r['boundary_hits']) or 'clear'}\n"
-                         f"Bulk Σ {bulk:.6g} nm   ·   {rough} {surface:.6g} nm   ·   Stack {total:.6g} nm   |   {r['termination']}")
+                         f"Bulk Σ {bulk:.6g} nm   ·   {label}   ·   Stack {total:.6g} nm   |   {r['termination']}")
         self.plot_fit()
         if not preview:
             self.start('reflect')
@@ -546,6 +567,8 @@ class FitApp:
         fig,canvas,nav=self.plots[i]
         fig.clear()
         nav.update()
+        if 'thickness_sigma_nm' in self.values:
+            title += ' · Thickness distribution'
         fig.suptitle(f'{title}   /   Objective: {self.objective} · unweighted MSE',fontsize=11)
         if pair:
             a,b=fig.subplots(2,1,sharex=True,gridspec_kw={'height_ratios':[2,1]})
@@ -667,3 +690,4 @@ if __name__=='__main__':
     root=tk.Tk()
     FitApp(root)
     root.mainloop()
+

@@ -99,6 +99,7 @@ class StackEditor(ttk.Frame):
         self.films = [Film(self, x) for x in cfg['layers']]
         self.selected = 0
         self.surface = None
+        self.distribution = None
         self.substrate = tk.StringVar(self, cfg['substrate'])
         self.reference = tk.StringVar(self, cfg.get('baseline_substrate', ''))
         self.follow = tk.BooleanVar(self, 'baseline_substrate' not in cfg)
@@ -147,6 +148,11 @@ class StackEditor(ttk.Frame):
         self.watch()
         self.schedule()
 
+    def attach_distribution(self, enabled, value, fit):
+        self.distribution = enabled, value, fit
+        self.watch()
+        self.schedule()
+
     def cleanup(self, event=None):
         if self.pending:
             self.after_cancel(self.pending)
@@ -157,7 +163,16 @@ class StackEditor(ttk.Frame):
 
     def watch(self):
         self.cleanup()
-        variables = [self.substrate, *(self.surface or ())]
+        variables = [self.substrate, *(self.surface or ()), *(self.distribution or ())]
+        if self.surface and self.distribution:
+            surface, spread = self.surface[0], self.distribution[0]
+            def exclusive(source, other):
+                def switch(*_):
+                    if source.get() and other.get():
+                        other.set(False)
+                self.traces.append((source, source.trace_add('write', switch)))
+            exclusive(surface, spread)
+            exclusive(spread, surface)
         for film in self.films:
             variables.extend([film.name, film.bulk.values[0], film.bulk.fit, film.enabled,
                               film.ema.values[0], film.ema.fit, film.fraction])
@@ -340,6 +355,9 @@ class StackEditor(ttk.Frame):
         note = 'Click layer to edit   ·   Initial values   ·   Not to scale'
         if any(self.library.get(name, {}).get('type') == 'polysi_ema' for name in self.used_names()):
             note += '\nPolySi is an EMA estimate. Check c-Si fraction.'
+        if self.distribution and self.distribution[0].get():
+            _, value, fit = self.distribution
+            note += '\nLayer 1   ·   Gaussian spread σ = ' + status(value, fit)
         self.caption.configure(text=note)
 
 

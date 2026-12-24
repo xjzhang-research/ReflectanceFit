@@ -1,4 +1,4 @@
-"""Independent fits of time-resolved reflectance spectra (no temporal smoothing)."""
+"""Read spectra and dispatch independent, warm-start and temporal fits."""
 from copy import deepcopy
 from datetime import datetime
 import json
@@ -14,12 +14,15 @@ def header_seconds(column, spec):
     if isinstance(column,str):
         match=re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*[sS]\s*',column)
         if match:
-            return float(match.group(1))
+            axis=spec.get('temporal',{}).get('axis','s')
+            if axis not in ('s','min'):
+                raise ValueError('Seconds require a time axis')
+            return float(match.group(1))/(60 if axis=='min' else 1)
     return float(column)*float(spec.get('time_multiplier_to_seconds',1))
 
 
 def series_frames(cfg,base,prepared_data=None):
-    """Return time-sorted (seconds, sample DataFrame, sample spec, baseline override)."""
+    """Return time-sorted (axis value, sample DataFrame, sample spec, baseline override)."""
     spec=cfg['time_series'];path=(Path(base)/spec['path']).resolve()
     data=table(path,spec.get('sheet',0)) if prepared_data is None else prepared_data
     fmt=spec.get('format','wide');frames=[]
@@ -78,16 +81,21 @@ def series_frames(cfg,base,prepared_data=None):
     if not frames:raise ValueError('No spectra in time series')
     times=np.array([f[0] for f in frames])
     if not np.isfinite(times).all() or len(np.unique(times))!=len(times):
-        raise ValueError('Time points must be unique finite seconds')
+        raise ValueError('Time points must be unique finite coordinates')
     return sorted(frames,key=lambda f:f[0])
 
 
-def fit_series(cfg,base,show=True,on_frame=None):
+def fit_series(cfg,base,show=True,on_frame=None,*,_candidate_dir=None):
     from main import fit
+    from temporal_settings import configure, options, unit
+    cfg=configure(cfg)
+    if options(cfg).get('mode','independent') in ('joint','sequential'):
+        from temporal_series import fit_temporal
+        return fit_temporal(cfg, Path(base), show, on_frame)
     base=Path(base);cfg=deepcopy(cfg)
     output=Path(cfg.get('output_directory','results'))
     if not output.is_absolute():output=base/output
-    out=output/('series_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    out=_candidate_dir or output/('series_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     out.mkdir(parents=True)
     (out/'config_used.json').write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding='utf-8')
     inputs=out/'frame_inputs';inputs.mkdir()
@@ -136,7 +144,7 @@ def fit_series(cfg,base,show=True,on_frame=None):
     rows=[];previous=None
     warm=cfg['time_series'].get('warm_start',False)
     for index,(time,data,sample,baseline) in enumerate(frames):
-        print(f'Frame {index+1}/{len(frames)} | time={time:g} s',flush=True)
+        print(f'Frame {index+1}/{len(frames)} | time={time:g} {unit(cfg)}',flush=True)
         frame_cfg=deepcopy(cfg);frame_cfg.pop('time_series',None)
         frame_cfg['data']['sample']=sample
         frame_cfg['output_directory']=str(out/f'frame_{index:04d}')
@@ -155,15 +163,21 @@ def fit_series(cfg,base,show=True,on_frame=None):
                 if f'interface_{i+1}_nm' in previous:
                     layer['interface_ema']['value_nm']=previous[f'interface_{i+1}_nm']
             if 'roughness_nm' in previous:frame_cfg['roughness']['value_nm']=previous['roughness_nm']
+            if 'thickness_sigma_nm' in previous:
+                frame_cfg['thickness_distribution']['sigma_nm']=previous['thickness_sigma_nm']
             if 'intensity_scale' in previous:frame_cfg['scale']['value']=previous['intensity_scale']
         row={'time_s':time,'status':'failed','error':'',metric:np.nan,'result_directory':''}
         # Predeclare thickness columns so failed frames remain explicit gaps.
         for i,layer in enumerate(cfg['layers']):row[f'd_{i+1}_{layer["material"]}_nm']=np.nan
+        if cfg.get('thickness_distribution',{}).get('enabled'):
+            row['thickness_sigma_nm']=np.nan
         row['total_bulk_thickness_nm']=np.nan
         try:
             report,folder=fit(frame_cfg,base,show=False)
             previous=report['parameters']
             row.update(previous);row.update(status='success',result_directory=str(folder))
+            if 'thickness_distribution' in report:
+                row['thickness_sigma_nm']=report['thickness_distribution']['sigma_nm']
             row[metric]=report[metric]
             row['objective_mse']=report['objective_mse']
             row['optimization_success']=report['optimizer_converged']
@@ -189,33 +203,5 @@ def fit_series(cfg,base,show=True,on_frame=None):
         pd.DataFrame(rows).to_csv(out/'thickness_vs_time.csv',index=False)
         if on_frame:
             on_frame(row)
-    summary=pd.DataFrame(rows)
-    # Process checks are explicit flags, not hidden smoothing or forced solutions.
-    process=cfg['time_series'].get('process_check',{})
-    if process.get('kind')=='etch':
-        initial=float(process['initial_thickness_nm'])
-        tolerance=float(process.get('initial_tolerance_nm',20))
-        summary['exceeds_initial_thickness']=summary['total_bulk_thickness_nm']>initial+tolerance
-        delta=summary['total_bulk_thickness_nm'].diff()
-        summary['increases_from_previous_frame']=delta>float(process.get('increase_tolerance_nm',2))
-    summary.to_csv(out/'thickness_vs_time.csv',index=False)
-    summary.to_excel(out/'thickness_vs_time.xlsx',index=False)
-    import matplotlib.pyplot as plt
-    fig,axes=plt.subplots(2,1,sharex=True,figsize=(9,6),gridspec_kw={'height_ratios':[3,1]})
-    for i,layer in enumerate(cfg['layers']):
-        column=f'd_{i+1}_{layer["material"]}_nm'
-        axes[0].plot(summary.time_s,summary[column],'o-',label=f'Layer {i+1}: {layer["material"]}')
-    axes[0].set(ylabel='Bulk film thickness (nm)',title='Independent fits of time-resolved spectra')
-    axes[0].legend();axes[0].grid(alpha=0.2)
-    axes[1].plot(summary.time_s,summary[metric],'o-')
-    axes[1].set(xlabel='Time (s)',ylabel=f'{quantity.title()} RMSE');axes[1].grid(alpha=0.2)
-    fig.tight_layout();fig.savefig(out/'fit.png',dpi=180)
-    count=int((summary.status=='success').sum())
-    meta={'successful_frames':count,'total_frames':len(frames),'time_unit':'s','independent_fits':True,'warm_start':warm,'note':'No temporal smoothing or uniqueness guarantee. Failed frames are gaps. Bulk thickness excludes added EMA overlayer.'}
-    (out/'series_result.json').write_text(json.dumps(meta,indent=2),encoding='utf-8')
-    print(f'Series complete: {count}/{len(frames)} successful',flush=True)
-    print(f'Results: {out}',flush=True)
-    if show:plt.show()
-    else:plt.close(fig)
-    if count==0:raise RuntimeError(f'All frames failed. See {out}/thickness_vs_time.csv')
-    return summary,out
+    from fit_output import save_series
+    return save_series(cfg, pd.DataFrame(rows), out, quantity, show)

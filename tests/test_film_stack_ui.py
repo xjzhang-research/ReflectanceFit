@@ -27,7 +27,7 @@ class StackTests(unittest.TestCase):
 
     def setUp(self):
         self.errors.clear()
-        self.app.load_path(Path(__file__).resolve().with_name('config_single.json'))
+        self.app.load_path((Path(__file__).resolve().parents[1]/'config_single.json'))
         self.s = self.app.editor.stack
         self.s.library['Si'] = dict(type='constant', n=3.85, k=.02)
         self.root.update()
@@ -147,7 +147,7 @@ class StackTests(unittest.TestCase):
         self.assertEqual(cfg, self.app.config())
 
     def test_series_and_reference(self):
-        self.app.load_path(Path(__file__).resolve().with_name('config_series.json'))
+        self.app.load_path((Path(__file__).resolve().parents[1]/'config_series.json'))
         s = self.app.editor.stack
         s.follow.set(False)
         s.update_reference()

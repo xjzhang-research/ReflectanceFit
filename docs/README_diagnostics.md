@@ -57,7 +57,7 @@ python diagnostics.py --input "新数据.xlsx" --angle 30 --wavelength-range 420
 
 其他参数：`--config 路径`、`--wavelength-column 波长列名`、`--baseline-column 基线列名`、`--time-multiplier 0.001`（毫秒表头转换为秒）、`--baseline 单独的基线文件.xlsx`、`--baseline-sheet 表名`、`--layer-index 1`（多层时只扫描这一层，其余厚度固定）、`--min-baseline-fraction 0.01`、`--dark-noise-multiplier 10`、`--output 输出父目录`。独立基线必须覆盖样品波长；当前使用相同暗谱，需确保该暗谱适用于基线的采集条件。
 
-诊断使用[内置光学常数](optical_data/README.md)或本地数据，不下载材料。
+诊断使用[内置光学常数](../optical_data/README.md)或本地数据，不下载材料。
 
 ## 输出
 

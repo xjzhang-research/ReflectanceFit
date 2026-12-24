@@ -44,7 +44,9 @@ def reflectance(wavelength, films, substrate, angle_deg=0, polarization='unpolar
         r = interface[-1]
         for j in range(len(films)-1,-1,-1):
             d = films[j][1]
-            if d<0:
+            # A column of top-film thicknesses broadcasts against wavelength.
+            minimum = d if np.isscalar(d) else np.min(d)
+            if minimum < 0:
                 raise ValueError('Negative thickness')
             phase = np.exp(4j*np.pi*qs[j+1]*d/w)
             r = (interface[j]+r*phase)/(1+interface[j]*r*phase)

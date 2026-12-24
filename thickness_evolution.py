@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
+from temporal_settings import axis_label, unit, options
 
 
 def keys(cfg):
@@ -22,7 +23,16 @@ def point(cfg,row):
             'RMSE':None,'Objective_Value':None,'Optimization_Success':False,
             'Boundary_Hit':None,'Boundary_Parameters':'','Error':row.get('error',''),
             'Objective':cfg['data'].get('mode','ratio'),'result_directory':row.get('result_directory','')}
+    result['Axis_unit']=unit(cfg)
+    if ok and 'prior_score' in row:
+        result.update(Prior_score=float(row['prior_score']),Spectral_score=float(row['spectral_score']))
+        for key,value in row.items():
+            if key.startswith(('rate_', 'candidate_')) and value!='':
+                result[key]=float(value)
     result.update(dict.fromkeys(cols))
+    dist=cfg.get('thickness_distribution',{})
+    if dist.get('enabled'):
+        result['thickness_sigma_nm']=float(row.get('thickness_sigma_nm',dist.get('sigma_nm',0))) if ok else None
     if mode=='gaussian':
         result['Gaussian_sigma_nm']=None
     for i,l in enumerate(cfg['layers'][1:],2):
@@ -145,13 +155,16 @@ class Evolution:
         if mode=='ema':
             fields['EMA thickness (nm)']=['EMA_Roughness_nm']
         elif mode=='gaussian':
-            fields['Gaussian σ (nm)']=['Gaussian_sigma_nm']
+            fields['Grading σ (nm)']=['Gaussian_sigma_nm']
+        if self.cfg.get('thickness_distribution',{}).get('enabled'):
+            fields['Spread σ (nm)']=['thickness_sigma_nm']
         for i,l in enumerate(self.cfg['layers'][1:],2):
             if l.get('interface_ema',{}).get('enabled'):
                 fields.setdefault('EMA thickness (nm)',[]).append(f'interface_{i}_nm')
         axes=self.fig.subplots(len(fields),1,sharex=True,gridspec_kw={'height_ratios':[2]+[1]*(len(fields)-1)})
         self.axes=dict(zip(fields,axes))
         self.lines={}
+        self.candidate_lines={}
         self.failed=[]
         self.count=self.fig.suptitle('',fontsize=10)
         for (label,columns),ax in zip(fields.items(),axes):
@@ -162,6 +175,9 @@ class Evolution:
                 curve,=ax.plot([],[],'o-',ms=3,lw=1.2,label=k,color=color)
                 hit,=ax.plot([],[],'D',ms=6,color='#dc7300',mec='#823900',zorder=4)
                 self.lines[k]=(curve,hit)
+                if k in self.visible and options(self.cfg).get('mode') in ('joint','sequential'):
+                    alt,=ax.plot([],[],marker='x',ls='',ms=7,mew=1.5,color='#b24516')
+                    self.candidate_lines[k]=alt
             failed,=ax.plot([],[],'x',transform=ax.get_xaxis_transform(),color='#be163c',ms=7,mew=2)
             self.failed.append(failed)
             if len(columns)>1 and ax!=axes[0]:
@@ -170,8 +186,10 @@ class Evolution:
             axes[0].axhline(float(ref),ls='--',color='#7345ae',label=f'Ref {ref} nm')
         markers=[Line2D([],[],ls='',marker=m,color=c,label=l) for m,c,l in
                  [('D','#dc7300','Boundary'),('x','#be163c','Failed · no value')]]
+        if self.candidate_lines:
+            markers.append(Line2D([],[],ls='',marker='x',color='#b24516',label='Spectral choice (>0.1 nm change)'))
         axes[0].legend(handles=axes[0].get_legend_handles_labels()[0]+markers,fontsize=8,ncol=3)
-        axes[-1].set_xlabel('Time (s)')
+        axes[-1].set_xlabel(axis_label(self.cfg))
         self.refresh()
 
     def refresh(self):
@@ -188,6 +206,11 @@ class Evolution:
             y=df[k].to_numpy(float)
             curve.set_data(t,y)
             boundary.set_data(t[hit],y[hit])
+        for k,line in self.candidate_lines.items():
+            if 'candidate_'+k in df:
+                alt=df['candidate_'+k].to_numpy(float)
+                changed=np.abs(alt-df[k].to_numpy(float))>0.1
+                line.set_data(t[changed],alt[changed])
         for line in self.failed:
             line.set_data(t[fail],np.full(fail.sum(),.05))
         for name,ax in self.axes.items():
@@ -195,10 +218,13 @@ class Evolution:
             ax.autoscale_view()
             if name in self.limits:
                 ax.set_ylim(*self.limits[name])
-            if 'Time (s)' in self.limits:
-                ax.set_xlim(*self.limits['Time (s)'])
-        self.count.set_text(f"{len(t)} frames   /   {fail.sum()} failed   /   {hit.sum()} boundary   ·   {df.Objective.iloc[0]} · MSE")
-        self.info.set('Hover for values · click a successful time to inspect its saved spectrum')
+            if axis_label(self.cfg) in self.limits:
+                ax.set_xlim(*self.limits[axis_label(self.cfg)])
+        mode=options(self.cfg).get('mode','independent')
+        prefix=mode.title()+' MAP   ·   ' if mode in ('sequential','joint') else ''
+        self.count.set_text(prefix+f"{len(t)} frames   /   {fail.sum()} failed   /   {hit.sum()} boundary   ·   {df.Objective.iloc[0]} · MSE")
+        rates=[f"{name[5:]} = {df[name].dropna().iloc[0]:.5g} / {unit(self.cfg)}" for name in df if name.startswith('rate_') and df[name].notna().any()]
+        self.info.set(('Loss rates (+ decrease)   '+ '   |   '.join(rates)) if rates else 'Hover for values · click a successful time to inspect its saved spectrum')
         self.canvas.draw_idle()
 
     def auto(self):
@@ -211,7 +237,7 @@ class Evolution:
         win=tk.Toplevel(self.app.root)
         win.title('Axis ranges · blank for auto')
         fields={}
-        for i,k in enumerate(['Time (s)',*self.axes]):
+        for i,k in enumerate([axis_label(self.cfg),*self.axes]):
             ttk.Label(win,text=k).grid(row=i,column=0,padx=8,pady=4)
             fields[k]=[tk.StringVar(value=v) for v in self.limits.get(k,('',''))]
             for j,var in enumerate(fields[k],1):
@@ -237,7 +263,12 @@ class Evolution:
         fields=list(self.lines)
         if 'EMA_Roughness_nm' not in fields and 'Gaussian_sigma_nm' not in fields:
             fields.append('EMA_Roughness_nm')
-        values=[f"{row['Time_s']} s"]+[f'{k}: {fmt(row[k])}' for k in fields]
+        values=[f"{row['Time_s']} {unit(self.cfg)}"]+[f'{k}: {fmt(row[k])}' for k in fields]
+        if 'Prior_score' in row:
+            values.append('Prior score '+fmt(row['Prior_score']))
+            for key in self.candidate_lines:
+                if 'candidate_'+key in row and abs(row['candidate_'+key]-row[key])>0.1:
+                    values.append(f'Spectral {key} = {fmt(row["candidate_"+key])}')
         if row['Error']:
             values.append('Failed: '+row['Error'][:130])
         if row['Boundary_Hit']:
@@ -260,5 +291,8 @@ class Evolution:
         name=filedialog.asksaveasfilename(initialfile='thickness_evolution.csv',defaultextension='.csv',
                                          filetypes=[('CSV','*.csv')])
         if name:
-            pd.DataFrame(self.rows).drop(columns='result_directory').to_csv(name,index=False,mode='x',encoding='utf-8-sig')
+            df=pd.DataFrame(self.rows).drop(columns='result_directory')
+            if unit(self.cfg)!='s':
+                df=df.rename(columns={'Time_s':'Axis_value'})
+            df.to_csv(name,index=False,mode='x',encoding='utf-8-sig')
 
